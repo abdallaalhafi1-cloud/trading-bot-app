@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>My trading bot</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex"><meta name="theme-color" content="#0b1433"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Trading bot"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-180.png">
+<style>
+:root{color-scheme:dark;--bg:#0b1433;--card:#142050;--line:#2b3a78;--ink:#f2f5ff;--mute:#b3bfe6;--up:#4fc1c6;--down:#ff8d75;--yel:#f7e463}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-x:clip}
+main{max-width:620px;margin:auto;padding:calc(20px + env(safe-area-inset-top)) 16px calc(56px + env(safe-area-inset-bottom))}h1,h2,.big{font-family:system-ui,sans-serif;font-weight:800;line-height:1.08;margin:0}
+h1{font-size:34px}h2{font-size:21px;margin-bottom:10px}p{margin:6px 0}.m{color:var(--mute);font-size:14px}.big{font-size:clamp(52px,17vw,80px);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.up{color:var(--up)}.down{color:var(--down)}section{padding:22px 0;border-top:1px solid var(--line)}header{padding-bottom:18px}
+.row{display:flex;justify-content:space-between;gap:14px;padding:8px 0;font-variant-numeric:tabular-nums}.row>:last-child{text-align:right}
+.scale{position:relative;height:74px;margin:14px -16px 38px;background:linear-gradient(90deg,#3b4fd8 0 20%,#4fc1c6 20% 45%,#f7e463 60%,#f2a03c 80%,#e8452c 80%)}
+.scale i{position:absolute;top:-8px;bottom:-8px;width:6px;margin-left:-3px;border-radius:3px;background:#fff;box-shadow:0 0 0 3px var(--bg)}.scale b{position:absolute;top:82px;font-size:14px;font-weight:600;color:var(--mute)}.scale b:last-of-type{right:16px}.scale b:first-of-type{left:16px}
+a.btn,button{display:flex;align-items:center;justify-content:center;width:100%;min-height:50px;padding:0 16px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font:600 16px system-ui,sans-serif;text-decoration:none;margin-top:10px;cursor:pointer}
+button.p{background:var(--ink);color:var(--bg)}button.x{width:44px;min-height:44px;margin:0;padding:0;flex:none}:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+input[type=text],input[type=number]{width:100%;min-height:50px;font-size:16px;font-family:inherit;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.prog{height:12px;border-radius:6px;background:var(--card);overflow:hidden;margin:10px 0}.prog i{display:block;height:100%;background:var(--up)}ol{margin:8px 0 0;padding-left:20px}.warn{color:var(--yel)}label{display:block;margin-bottom:6px}
+input[type=password]{width:100%;min-height:50px;font-size:16px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}[hidden]{display:none!important}button.d{color:var(--down);border-color:var(--down)}button:disabled{opacity:.5}dialog{border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink);padding:22px;width:min(420px,calc(100vw - 32px))}dialog::backdrop{background:#000a}a{color:var(--up)}
+</style></head><body><main>
+<section id="setup" hidden style="border:0"><h1>Connect your bot</h1><p>Paste the GitHub token made for this app. It stays on this phone and is sent only to GitHub.</p><form id="cf"><label for="tok">GitHub token</label><input id="tok" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="p">Connect</button></form><p id="cmsg" class="down" role="alert"></p></section>
+<div id="main" hidden><header><h1 id="head">Loading your bot…</h1><p class="m" id="sub">Paper money only</p></header>
+<section><div class="m">Profit so far</div><div class="big" id="profit">–</div><div class="row"><span class="m">Holding now</span><span id="hold">–</span></div><div class="row"><span class="m">Closed trades</span><span id="closed">–</span></div></section>
+<section><h2 id="sigt">Last check</h2><div class="scale" id="scale"><b>Buys here</b><b>Sells here</b></div><p id="sig" class="m"></p><p id="next"></p></section>
+<section><h2>Controls</h2><p class="m" id="rules"></p><button class="p" id="toggle" disabled>Start buying</button><button id="check" disabled>Check now</button><button class="d" id="sell" disabled>Sell everything and pause</button><p id="msg" role="status"></p></section>
+<section><h2>Three-month trial</h2><div class="prog"><i id="bar" style="width:0"></i></div><p id="trial"></p><p class="m">Around 7 trades are likely by then. That shows whether the bot works, not whether it’s profitable.</p></section>
+<section><h2>What would a trade size mean?</h2><label for="amt">Dollars put into each trade</label><input id="amt" type="number" inputmode="numeric" min="1" max="1000000" value="200"><div id="calc"></div><p class="m">From a 2010–2026 backtest, except the crash, which is QQQ in 2000–2002. Real results can be worse.</p></section>
+<section><h2>Closed trades</h2><div id="trades"></div></section>
+<section><h2>Ideas for updates</h2><form id="f"><label for="idea">What should change?</label><input id="idea" type="text" maxlength="300" autocomplete="off"><button class="p">Save idea</button></form><p class="m" id="imsg">Saved on this phone. Copy them into your Claude chat when you want an update.</p><div id="ideas"></div><button id="copy" hidden>Copy ideas</button></section>
+<section><h2>Bot log</h2><div id="log"></div></section><section><button id="out">Disconnect this phone</button></section></div></main>
+<dialog id="dlg"><h2>Sell everything?</h2><p>This sells any QQQ the bot holds and pauses buying. If the market is closed, the sale waits for the next open.</p><button class="d" id="yes">Sell and pause</button><button id="no">Cancel</button></dialog>
+<script src="app.js"></script>
+</body></html>

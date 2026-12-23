@@ -1,0 +1,53 @@
+"use strict";{
+// The token stays in this phone's storage and goes only to api.github.com.
+const OWNER=location.hostname.endsWith('.github.io')?location.hostname.split('.')[0]:'test-owner',API=`https://api.github.com/repos/${OWNER}/qqq-paper-bot/`
+const mem={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v);return true}catch{return false}},del:k=>{try{localStorage.removeItem(k)}catch{}}}
+const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e},num=x=>Number.isFinite(+x)?+x:0
+const usd=(x,d=2)=>'$'+Math.abs(num(x)).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}),sg=(x,d=2)=>{const r=+num(x).toFixed(d);return(r>0?'+':r<0?'−':'')+usd(r,d)},cls=x=>num(x)>=0?'up':'down'
+const row=(a,b,c)=>{const r=el('div','row');r.append(el('span','m',a),el('span',c,b));return r}
+const OFF=['2026-12-24','2026-12-25','2027-01-01','2027-01-18','2027-02-15','2027-03-26','2027-05-31','2027-06-18','2027-07-05','2027-09-06','2027-11-25','2027-11-26','2027-12-24']
+const ny=d=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(d).map(x=>[x.type,x.value]));return{day:`${p.year}-${p.month}-${p.day}`,h:+p.hour}}
+function nextCheck(now){for(let i=0;i<12;i++){const day=ny(new Date(+now+i*864e5)).day,wd=new Date(day+'T12:00:00Z').getUTCDay();if(wd%6===0||OFF.includes(day))continue
+ for(const h of['19','20']){const t=new Date(`${day}T${h}:55:00Z`);if(ny(t).h===15&&t>now)return t}}}
+function calc(){const a=Math.min(1e6,Math.max(0,num($('amt').value)));$('calc').replaceChildren(row('Average trade',sg(a*.0042),'up'),row('Average year',sg(a*.12,0),'up'),row('Average losing trade',sg(-a*.0176),'down'),row('Worst trade',sg(-a*.098,0),'down'),row('A bad year (1 in 20)',sg(-a*.067,0),'down'),row('A crash like 2000–2002',sg(-a*.55,0),'down'))}
+function clock(){const n=nextCheck(new Date());$('next').textContent=n?'Next check: '+n.toLocaleString('en-US',{weekday:'long',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' your time':''
+ const a=Date.parse('2026-12-28'),b=Date.parse('2027-03-28'),d=Date.now(),left=Math.ceil((b-d)/864e5);$('bar').style.width=Math.min(100,Math.max(0,(d-a)/(b-a)*100))+'%';$('trial').textContent=d<a?'Starts Monday, December 28.':left>0?`${left} days left, until March 28.`:'The three months are up. Time to review the results.'}
+function show(d){const r=d.res||{},s=d.signal,age=(Date.now()-Date.parse(d.updated))/36e5
+ $('head').textContent=d.buying?'Buying is on':'Buying is paused';$('sub').textContent='Paper money only. Updated '+new Date(d.updated).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});$('sub').className=age>100?'warn':'m';if(age>100)$('sub').textContent+='. This may be out of date.'
+ $('profit').textContent=sg(r.total);$('profit').className='big '+cls(r.total);$('hold').textContent=d.pos?`${usd(d.pos.value)} of QQQ (${sg(d.pos.pl)})`:'Nothing';$('closed').textContent=num(r.closed)?`${num(r.closed)}, ${num(r.wins)} won`:'None yet'
+ $('scale').querySelector('i')?.remove();if(s){const i=el('i');i.style.left=Math.min(100,Math.max(0,num(s.score)*100))+'%';$('scale').append(i)}
+ $('sigt').textContent=s?`Last score: ${num(s.score).toFixed(2)}`:'No check yet';$('sig').textContent=s?`QQQ was ${usd(s.price)} on ${s.time} New York. Below 0.20 buys, above 0.80 sells.`:'The bot scores where the price sits in the day’s range, from low to high.'
+ $('toggle').textContent=d.buying?'Pause buying':'Start buying';$('toggle').dataset.a=d.buying?'pause':'start'
+ $('rules').textContent=`${usd(d.usd,0)} a trade, one at a time. New buys stop after ${usd(d.maxloss,0)} of total losses. An open trade has no stop loss.`
+ $('trades').replaceChildren(...((r.trades||[]).length?r.trades.map(t=>row(`${t.in} to ${t.out}`,sg(t.pl),cls(t.pl))):[el('p','m','None yet. Expect two or three a month.')]))
+ $('log').replaceChildren(...((d.log||[]).length?d.log.map(x=>{const v=el('div');v.style.padding='6px 0';v.append(el('div','m',x.t),el('div','',x.m));return v}):[el('p','m','Nothing yet.')]))}
+$('amt').addEventListener('input',calc);calc();clock();setInterval(clock,60000)
+class Err extends Error{constructor(m,auth){super(m);this.auth=auth}}
+async function gh(path,opt={},raw){let r;try{r=await fetch(API+path,{...opt,cache:'no-store',headers:{Accept:raw?'application/vnd.github.raw+json':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',Authorization:'Bearer '+tok}})}catch{throw new Err('Can’t reach GitHub. Check your connection.')}
+ if(r.status===401)throw new Err('GitHub didn’t accept the token. It may have expired or been copied incompletely.',true)
+ if(r.status===403||r.status===404)throw new Err('The token doesn’t have the access it needs to qqq-paper-bot.')
+ if(!r.ok)throw new Err(`GitHub had a problem (${r.status}). Try again shortly.`);return r.status===204?null:r.json()}
+let tok=mem.get('tok')||'',busy=false,have=false
+const wait=ms=>new Promise(r=>setTimeout(r,ms)),say=(t,c='')=>{$('msg').textContent=t;$('msg').className=c},lock=b=>{busy=b;for(const i of['toggle','check','sell'])$(i).disabled=b||!have}
+function screen(on){$('main').hidden=!on;$('setup').hidden=on}
+async function load(){const d=await gh('contents/data.json',{},true);have=true;show(d);lock(busy)}
+const last=async()=>(await gh('actions/workflows/bot.yml/runs?event=workflow_dispatch&per_page=1')).workflow_runs?.[0]
+const DONE={start:'Buying is on.',pause:'Buying is paused.',close:'Done. Check the log below for the sale.',check:'Up to date.'}
+async function act(a){if(busy)return;lock(true);say('Sending to your bot…');let sent=false
+ try{const old=(await last())?.id||0;await gh('actions/workflows/bot.yml/dispatches',{method:'POST',body:JSON.stringify({ref:'main',inputs:{action:a}})});sent=true;say('Your bot is working on it. This takes about 30 seconds.')
+  for(let i=0;i<45;i++){await wait(4000);const r=await last();if(r&&r.id>old&&r.status==='completed'){await load();if(r.conclusion==='success')say(DONE[a],'up');else say('Your bot reported a problem, so this may not have worked. Check the status and log.','down');return}}
+  say('This is taking longer than usual. Tap Check now in a few minutes.','warn')}
+ catch(e){say(sent?e.message+' Your request was sent, so check the status before trying again.':e.message+' Nothing was sent to your bot.','down')}
+ finally{lock(false)}}
+$('toggle').addEventListener('click',()=>act($('toggle').dataset.a));$('check').addEventListener('click',()=>act('check'))
+$('sell').addEventListener('click',()=>$('dlg').showModal());$('no').addEventListener('click',()=>$('dlg').close());$('yes').addEventListener('click',()=>{$('dlg').close();act('close')})
+async function open(){screen(true);try{await load()}catch(e){if(e.auth){screen(false);$('cmsg').textContent=e.message}else if(!have){$('head').textContent='Can’t load your bot';$('sub').textContent=e.message}else say(e.message,'down')}}
+$('cf').addEventListener('submit',async e=>{e.preventDefault();const v=$('tok').value.trim();if(!v)return;tok=v;$('cmsg').textContent='';try{await last();await load();$('tok').value='';if(!mem.set('tok',v))say('This phone won’t save the token, so you’ll need to paste it again next time.','warn');screen(true)}catch(x){tok='';$('cmsg').textContent=x.message}})
+$('out').addEventListener('click',()=>{mem.del('tok');location.reload()})
+let ideas=[];try{ideas=JSON.parse(mem.get('ideas'))||[]}catch{}
+function draw(){$('ideas').replaceChildren(...ideas.map((t,i)=>{const r=el('div','row'),b=el('button','x','×');b.setAttribute('aria-label','Delete idea');b.onclick=()=>{ideas.splice(i,1);mem.set('ideas',JSON.stringify(ideas));draw()};r.append(el('span','',t),b);return r}));$('copy').hidden=!ideas.length}
+$('f').addEventListener('submit',e=>{e.preventDefault();const t=$('idea').value.trim();if(!t)return;ideas.unshift(t);$('imsg').textContent=mem.set('ideas',JSON.stringify(ideas))?'Saved on this phone.':'This phone won’t save ideas. Copy them now.';$('idea').value='';draw()})
+$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText('Ideas for my trading bot app:\n'+ideas.map(x=>'- '+x).join('\n'));$('imsg').textContent='Copied.'}catch{$('imsg').textContent='Copying didn’t work.'}})
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tok&&have&&!busy)open()})
+draw();if(tok)open();else screen(false)
+}
