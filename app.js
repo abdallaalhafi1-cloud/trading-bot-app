@@ -10,18 +10,20 @@ const ny=d=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZon
 function nextCheck(now){for(let i=0;i<12;i++){const day=ny(new Date(+now+i*864e5)).day,wd=new Date(day+'T12:00:00Z').getUTCDay();if(wd%6===0||OFF.includes(day))continue
  for(const h of['19','20']){const t=new Date(`${day}T${h}:55:00Z`);if(ny(t).h===15&&t>now)return t}}}
 function calc(){const a=Math.min(1e6,Math.max(0,num($('amt').value)));$('calc').replaceChildren(row('Average trade',sg(a*.0042),'up'),row('Average year',sg(a*.12,0),'up'),row('Average losing trade',sg(-a*.0176),'down'),row('Worst trade',sg(-a*.098,0),'down'),row('A bad year (1 in 20)',sg(-a*.067,0),'down'),row('A crash like 2000–2002',sg(-a*.55,0),'down'))}
-function clock(){const n=nextCheck(new Date());$('next').textContent=n?'Next check: '+n.toLocaleString('en-US',{weekday:'long',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' your time':''
+function clock(){const n=nextCheck(new Date());$('next').textContent=n?n.toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' your time':'Not known yet'
  const a=Date.parse('2026-12-28'),b=Date.parse('2027-03-28'),d=Date.now(),left=Math.ceil((b-d)/864e5);$('bar').style.width=Math.min(100,Math.max(0,(d-a)/(b-a)*100))+'%';$('trial').textContent=d<a?'Starts Monday, December 28.':left>0?`${left} days left, until March 28.`:'The three months are up. Time to review the results.'}
 function show(d){const r=d.res||{},s=d.signal,age=(Date.now()-Date.parse(d.updated))/36e5
- $('head').textContent=d.buying?'Buying is on':'Buying is paused';$('sub').textContent='Paper money only. Updated '+new Date(d.updated).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});$('sub').className=age>100?'warn':'m';if(age>100)$('sub').textContent+='. This may be out of date.'
- $('profit').textContent=sg(r.total);$('profit').className='big '+cls(r.total);$('hold').textContent=d.pos?`${usd(d.pos.value)} of QQQ (${sg(d.pos.pl)})`:'Nothing';$('closed').textContent=num(r.closed)?`${num(r.closed)}, ${num(r.wins)} won`:'None yet'
- $('scale').querySelector('i')?.remove();if(s){const i=el('i');i.style.left=Math.min(100,Math.max(0,num(s.score)*100))+'%';$('scale').append(i)}
- $('sigt').textContent=s?`Last score: ${num(s.score).toFixed(2)}`:'No check yet';$('sig').textContent=s?`QQQ was ${usd(s.price)} on ${s.time} New York. Below 0.20 buys, above 0.80 sells.`:'The bot scores where the price sits in the day’s range, from low to high.'
- $('toggle').textContent=d.buying?'Pause buying':'Start buying';$('toggle').dataset.a=d.buying?'pause':'start'
+ $('head').textContent=d.buying?'Buying is on':'Buying is paused';$('head').className=d.buying?'chip on':'chip';$('sub').textContent='Updated '+new Date(d.updated).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});$('sub').className=age>100?'warn':'m';if(age>100)$('sub').textContent+='. This may be out of date.'
+ ui.money($('profit'),sg(r.total));let sum=0;const pts=[...(r.trades||[])].reverse().map(t=>sum+=num(t.pl));if(d.pos)pts.push(num(r.total));ui.line($('curve'),pts.length?[0,...pts]:null,num(r.total)<0?'var(--down)':'var(--lime)');$('cnote').textContent=pts.length?'':'Your line starts with the bot’s first trade.';$('hold').textContent=d.pos?`${usd(d.pos.value)} of QQQ (${sg(d.pos.pl)})`:'Nothing';$('closed').textContent=num(r.closed)?`${num(r.closed)}, ${num(r.wins)} won`:'None yet'
+ ui.dial($('dial'),s?num(s.score):null)
+ $('sigt').textContent=s?'Last check':'No check yet';$('sig').textContent=s?`QQQ was ${usd(s.price)} on ${s.time} New York. Below 0.20 buys, above 0.80 sells.`:'The bot scores where the price sits in the day’s range, from low to high.'
+ $('tlabel').textContent=d.buying?'Pause buying':'Start buying';$('toggle').querySelector('path').setAttribute('d',d.buying?'M9 5v14M15 5v14':'M8 5l11 7-11 7z');$('toggle').dataset.a=d.buying?'pause':'start'
  $('rules').textContent=`${usd(d.usd)} a trade, one at a time. New buys stop after ${usd(d.maxloss)} of total losses. An open trade has no stop loss.`
  $('olive').textContent=usd(d.usd);window.botApi.paper=r.trades||[]
- $('log').replaceChildren(...((d.log||[]).length?d.log.map(x=>{const v=el('div');v.style.padding='6px 0';v.append(el('div','m',x.t),el('div','',x.m));return v}):[el('p','m','Nothing yet.')]))}
-$('amt').addEventListener('input',calc);calc();clock();setInterval(clock,60000)
+ $('log').replaceChildren(...((d.log||[]).length?d.log.map(x=>{const v=el('div','ev');v.append(el('div','m',x.t),el('div','',x.m));return v}):[el('p','m','Nothing yet.')]))}
+const CH=[200,500,1000,5000],mark=()=>{for(const b of $('chips').children)b.setAttribute('aria-pressed',String(+b.dataset.v===+$('amt').value));$('amt').style.width=Math.max(2,$('amt').value.length+.4)*.62+'em'}
+$('chips').append(...CH.map(v=>{const b=el('button','',usd(v,0));b.dataset.v=v;b.onclick=()=>{$('amt').value=v;calc();mark()};return b}))
+ui.line($('art'),[20,26,22,38,34,30,46,58,52,66,60,74,88,82,96]);ui.dial($('dial'),null);$('amt').addEventListener('input',()=>{calc();mark()});calc();clock();setInterval(clock,60000)
 class Err extends Error{constructor(m,auth){super(m);this.auth=auth}}
 async function gh(path,opt={},raw){let r;try{r=await fetch(API+path,{...opt,cache:'no-store',headers:{Accept:raw?'application/vnd.github.raw+json':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',Authorization:'Bearer '+tok}})}catch{throw new Err('Can’t reach GitHub. Check your connection.')}
  if(r.status===401)throw new Err('GitHub didn’t accept the token. It may have expired or been copied incompletely.',true)
@@ -51,7 +53,7 @@ $('copy').addEventListener('click',async()=>{try{await navigator.clipboard.write
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tok&&have&&!busy)open()})
 const good=v=>Number.isFinite(v)&&v>=1&&v<=100000
 {const v=+mem.get('amt');window.botApi={gh,el,$,usd,sg,cls,row,mem,num,paper:[],size:good(v)?v:200}}
-$('amt').value=window.botApi.size;$('otrain').textContent=usd(window.botApi.size);calc()
+$('amt').value=window.botApi.size;mark();$('otrain').textContent=usd(window.botApi.size);calc()
 function saveAmt(){const v=Math.round(+$('amt').value*100)/100;if(!good(v)){say('Enter an amount from $1 to $100,000.','down');return 0}window.botApi.size=v;mem.set('amt',String(v));$('otrain').textContent=usd(v);return v}
 $('osave').addEventListener('click',()=>{if(busy)return;const v=saveAmt();if(v)say(`Training will use ${usd(v)} from the next replay.`,'up')})
 $('opaper').addEventListener('click',()=>{const v=busy?0:saveAmt();if(v)act('size',{amount:String(v)})})
