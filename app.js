@@ -19,7 +19,7 @@ function show(d){const r=d.res||{},s=d.signal,age=(Date.now()-Date.parse(d.updat
  $('sigt').textContent=s?'Last check':'No check yet';$('sig').textContent=s?`QQQ was ${usd(s.price)} on ${s.time} New York. Below 0.20 buys, above 0.80 sells.`:'The bot scores where the price sits in the day’s range, from low to high.'
  $('tlabel').textContent=d.buying?'Pause buying':'Start buying';$('toggle').querySelector('path').setAttribute('d',d.buying?'M9 5v14M15 5v14':'M8 5l11 7-11 7z');$('toggle').dataset.a=d.buying?'pause':'start'
  $('rules').textContent=`${usd(d.usd)} a trade, one at a time. New buys stop after ${usd(d.maxloss)} of total losses. An open trade has no stop loss.`
- $('olive').textContent=usd(d.usd);window.botApi.paper=r.trades||[]
+ if(d.name)mem.set('name',String(d.name).slice(0,40));$('olive').textContent=usd(d.usd);window.botApi.paper=r.trades||[]
  $('log').replaceChildren(...((d.log||[]).length?d.log.map(x=>{const v=el('div','ev');v.append(el('div','m',x.t),el('div','',x.m));return v}):[el('p','m','Nothing yet.')]))}
 const CH=[200,500,1000,5000],mark=()=>{for(const b of $('chips').children)b.setAttribute('aria-pressed',String(+b.dataset.v===+$('amt').value));$('amt').style.width=Math.max(2,$('amt').value.length+.4)*.62+'em'}
 $('chips').append(...CH.map(v=>{const b=el('button','',usd(v,0));b.dataset.v=v;b.onclick=()=>{$('amt').value=v;calc();mark()};return b}))
@@ -32,7 +32,7 @@ async function gh(path,opt={},raw){let r;try{r=await fetch(API+path,{...opt,cach
 let tok=mem.get('tok')||'',busy=false,have=false
 const wait=ms=>new Promise(r=>setTimeout(r,ms)),say=(t,c='')=>{for(const i of['msg','omsg']){$(i).textContent=t;$(i).className=c}},lock=b=>{busy=b;for(const i of['toggle','check','sell','opaper'])$(i).disabled=b||!have}
 function screen(on){$('main').hidden=!on;$('setup').hidden=on}
-async function load(){const d=await gh('contents/data.json',{},true);have=true;show(d);lock(busy)}
+async function load(){const d=await gh('contents/data.json',{},true);const first=!have;have=true;show(d);lock(busy);if(first)window.botApi.startLive?.()}
 const last=async()=>(await gh('actions/workflows/bot.yml/runs?event=workflow_dispatch&per_page=1')).workflow_runs?.[0]
 const DONE={start:'Buying is on.',pause:'Buying is paused.',close:'Done. Check the log below for the sale.',check:'Up to date.',size:'The paper bot will use this from its next buy.'}
 async function act(a,more={}){if(busy)return;lock(true);say('Sending to your bot…');let sent=false
@@ -52,10 +52,10 @@ $('f').addEventListener('submit',e=>{e.preventDefault();const t=$('idea').value.
 $('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText('Ideas for my trading bot app:\n'+ideas.map(x=>'- '+x).join('\n'));$('imsg').textContent='Copied.'}catch{$('imsg').textContent='Copying didn’t work.'}})
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tok&&have&&!busy)open()})
 const good=v=>Number.isFinite(v)&&v>=1&&v<=100000
-{const v=+mem.get('amt');window.botApi={gh,el,$,usd,sg,cls,row,mem,num,paper:[],size:good(v)?v:200}}
+{const v=+mem.get('amt');window.botApi={nextCheck,gh,el,$,usd,sg,cls,row,mem,num,paper:[],size:good(v)?v:200}}
 $('amt').value=window.botApi.size;mark();$('otrain').textContent=usd(window.botApi.size);calc()
 function saveAmt(){const v=Math.round(+$('amt').value*100)/100;if(!good(v)){say('Enter an amount from $1 to $100,000.','down');return 0}window.botApi.size=v;mem.set('amt',String(v));$('otrain').textContent=usd(v);return v}
 $('osave').addEventListener('click',()=>{if(busy)return;const v=saveAmt();if(v)say(`Training will use ${usd(v)} from the next replay.`,'up')})
 $('opaper').addEventListener('click',()=>{const v=busy?0:saveAmt();if(v)act('size',{amount:String(v)})})
-draw();if(tok)open();else screen(false)
+draw();if(tok)addEventListener('load',open,{once:true});else screen(false)
 }
