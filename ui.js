@@ -4,9 +4,9 @@ const NS='http://www.w3.org/2000/svg',s=(t,a,...k)=>{const e=document.createElem
 const arc=(a,b)=>{const p=k=>{const r=Math.PI*(1-k);return`${(100+84*Math.cos(r)).toFixed(2)} ${(100-84*Math.sin(r)).toFixed(2)}`};return`M${p(a)}A84 84 0 0 1 ${p(b)}`}
 let uid=0
 window.ui={
- // Half-circle score dial: 0 on the left (buy), 1 on the right (sell). null hides the needle.
- dial(e,k){if(!e.firstChild){const z=(a,b,c)=>s('path',{d:arc(a,b),style:`stroke:${c}`});e.append(s('svg',{viewBox:'0 0 200 122','aria-hidden':'true'},z(0,.19,'var(--up)'),z(.21,.79,'var(--line)'),z(.81,1,'var(--down)'),s('g',{class:'n'},s('path',{d:'M100 34V9',style:'stroke:var(--ink);stroke-width:6;stroke-linecap:round'}))),document.createElement('b'))}
-  const n=e.querySelector('.n'),v=k==null?null:Math.min(1,Math.max(0,+k||0));n.style.display=v==null?'none':'';if(v!=null)n.style.transform=`rotate(${v*180-90}deg)`;const b=e.querySelector('b');b.textContent=v==null?'–':v.toFixed(2);b.style.color=v==null?'':v<.2?'var(--up)':v>.8?'var(--down)':''},
+ // Half-circle score dial: 0 on the left (buys near the close), 1 on the right. null hides the needle.
+ dial(e,k){if(!e.firstChild){const z=(a,b,c)=>s('path',{d:arc(a,b),style:`stroke:${c}`});e.append(s('svg',{viewBox:'0 0 200 122','aria-hidden':'true'},z(0,.19,'var(--up)'),z(.21,1,'var(--line)'),s('g',{class:'n'},s('path',{d:'M100 34V9',style:'stroke:var(--ink);stroke-width:6;stroke-linecap:round'}))),document.createElement('b'))}
+  const n=e.querySelector('.n'),v=k==null?null:Math.min(1,Math.max(0,+k||0));n.style.display=v==null?'none':'';if(v!=null)n.style.transform=`rotate(${v*180-90}deg)`;const b=e.querySelector('b');b.textContent=v==null?'–':v.toFixed(2);b.style.color=v==null?'':v<.2?'var(--up)':''},
  // Line with a soft fill. Fewer than two points draws a dashed line.
  line(e,p,color='var(--lime)'){e.setAttribute('viewBox','0 0 100 100');e.setAttribute('preserveAspectRatio','none');e.setAttribute('aria-hidden','true');const st={fill:'none','vector-effect':'non-scaling-stroke','stroke-linejoin':'round','stroke-linecap':'round'}
   if(!p||p.length<2)return e.replaceChildren(s('path',{...st,d:'M0 60H100',style:`stroke:${color};stroke-width:2.5;opacity:.6`,'stroke-dasharray':'2 8'}))
