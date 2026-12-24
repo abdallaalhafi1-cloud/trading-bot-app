@@ -1,28 +1,37 @@
 "use strict";
 // The bot's rule, replayed on past days. Same rule as bot.py. No page code here, so it can be tested alone.
-// Checks every 10 minutes. From 10:30am it buys when the score is below 0.2, at most once a day, then follows the price with a trailing stop. 200 points is 0.76% of the
-// late-2026 Nasdaq-100, so older, lower prices use the same 0.76%: 200 whole points would have been 10% back in 2010.
-const Sim={BUY:.2,TRAIL:200/26300,COST:.0001,RULE:'allday',FIRST:11,LAST:75,
+// Checks every 10 minutes. From 10:30am it buys when the score is below 0.2, at most once a day: a call option about a month
+// from expiry, at the strike nearest the price that the order amount covers. It sells when the index is 200 points below its
+// high since the buy, or 5 trading days before expiry. 200 points is 0.76% of the late-2026 Nasdaq-100, so older, lower prices use 0.76%.
+// Old option prices aren't stored. They're estimated with the Black-Scholes formula from recent volatility, and each trade is
+// scaled to QQQ at $678, so $200 buys what it would buy now.
+const Sim={BUY:.2,TRAIL:200/26300,COST:.03,QQQ:678,LIFE:20,OUT:5,RULE:'options',FIRST:11,LAST:75,
  // {o, b:"close change,high above close,low below close ..."} in tenths of a point
  decode(date,x){let c=x.o;const h=[],l=[],cl=[];for(const t of x.b.split(' ')){const[a,b,e]=t.split(',').map(Number);c+=a;cl.push(c/10);h.push((c+b)/10);l.push((c-e)/10)}return{date,open:x.o/10,h,l,c:cl,short:!!x.short}},
  score(day,upto){let hi=-Infinity,lo=Infinity;for(let i=0;i<=upto;i++){hi=Math.max(hi,day.h[i]);lo=Math.min(lo,day.l[i])}return hi>lo?(day.c[upto]-lo)/(hi-lo):.5},
- fresh(){return{pos:null,real:0,trades:[]}},
+ fresh(){return{pos:null,real:0,trades:[],n:0,mark:0}},
  // extra = {avg: 200-day average before that day, news: major report on the next trading day}
  avoid(day,b){const x=day.extra||{},p=day.c[b];if(x.avg&&p<x.avg)return'trend';if(x.news)return'news';let hi=-Infinity,lo=Infinity;for(let i=0;i<=b;i++){hi=Math.max(hi,day.h[i]);lo=Math.min(lo,day.l[i])}return(hi-lo)/p<Sim.TRAIL?'slow':null},
  kind(b){return b<29?'Morning':b<59?'Midday':'Late day'},
- pnl(s,price,usd){return s.real+(s.pos?usd*(price/s.pos.price-1)-usd*Sim.COST:0)},
+ norm(x){const t=1/(1+.2316419*Math.abs(x)),p=Math.exp(-x*x/2)*.3989422804*t*(.31938153+t*(-.356563782+t*(1.781477937+t*(-1.821255978+t*1.330274429))));return x>0?1-p:p},
+ // Estimated price of one call per share: price S, strike K, days left in trading days, yearly volatility v.
+ call(S,K,left,v){if(left<=0)return Math.max(0,S-K);const q=v*Math.sqrt(left/252),d=Math.log(S/K)/q+q/2;return S*Sim.norm(d)-K*Sim.norm(d-q)},
+ vol(day){return Math.max(.12,(day.extra?.v||.14)*1.15+.02)},
+ pick(day,b,usd){const S=Sim.QQQ,left=Sim.LIFE+1-(b+1)/78,v=Sim.vol(day);for(let K=Math.ceil(S);K<=S*1.15;K++){const c=Sim.call(S,K,left,v)+Sim.COST;if(c*100<=usd)return c>=.05?{K,c,q:Math.floor(usd/(c*100))}:null}return null},
+ // What the option could be sold for now, per share.
+ worth(s,day,b){const p=s.pos;return Math.max(0,Sim.call(Sim.QQQ*day.c[b]/p.price,p.K,Sim.LIFE+1-(s.n-p.n)-(b+1)/78,Sim.vol(day))-Sim.COST)},
+ pnl(s){return s.real+(s.pos?(s.mark-s.pos.c)*100*s.pos.q:0)},
  stop(s){return s.pos?s.pos.peak*(1-Sim.TRAIL):null},
  // One 5-minute bar. Returns a buy, a sell, a new reason for skipping a buy, what happened at the close, or null.
- bar(s,day,b,usd){const n=day.c.length,p=s.pos,check=b%2===1;if(!b){s.day={bought:false,why:[]};s.want=null}
-  if(p){if(!b){p.days++;p.rest=null}
-   const from=b?day.c[b-1]:day.open;let price=null
-   p.dip=Math.min(p.dip,day.l[b]/p.price-1)
-   if(p.rest!=null&&day.l[b]<=p.rest)price=Math.min(p.rest,from)           // the resting stop order fills
-   else{p.peak=Math.max(p.peak,day.h[b]);if(check){const v=Sim.stop(s);if(day.c[b]<=v)price=day.c[b];else p.rest=Math.max(p.rest??0,v)}}   // checks every 10 minutes
-   if(price!=null){const pl=usd*(price/p.price-1)-usd*Sim.COST*(1+price/p.price),f=(x,d)=>+x.toFixed(d);s.real+=pl;s.pos=null;s.trades.push({in:p.date,out:day.date,pct:f(pl/usd*100,4),usd,pl:f(pl,4),buy:p.price,sell:f(price,1),scoreIn:f(p.k,3),scoreOut:f(Math.min(1,Math.max(0,Sim.score(day,b))),3),days:p.days,dip:f(p.dip*100,2),top:f((p.peak/p.price-1)*100,2),dayMove:f(p.move*100,2),rule:Sim.RULE,kind:p.kind});return{a:'sell',price:f(price,1),pl,b}}}
-  else if(s.want){const w=s.want,price=day.c[b];s.want=null;s.day.bought=true                 // filled one bar after the check, with the stop in place at once
-   s.pos={price,kind:w.kind,date:day.date,k:w.k,days:0,dip:0,peak:price,rest:price*(1-Sim.TRAIL),move:price/day.open-1};return{a:'buy',k:w.k,price,b}}
-  else if(check&&!day.short&&!s.day.bought&&b>=Sim.FIRST&&b<=Sim.LAST){const k=Sim.score(day,b)
+ bar(s,day,b,usd){const n=day.c.length,p=s.pos,check=b%2===1,f=(x,d)=>+x.toFixed(d);if(!b){s.n++;s.day={bought:false,why:[]};s.want=null}
+  if(p){if(!b)p.days++
+   p.peak=Math.max(p.peak,day.h[b]);s.mark=Sim.worth(s,day,b);const g=s.mark/p.c-1;p.dip=Math.min(p.dip,g);p.top=Math.max(p.top,g)
+   if(check){const S=day.c[b],late=Sim.LIFE+1-(s.n-p.n)-(b+1)/78<=Sim.OUT;p.rest=Sim.stop(s)
+    if(S<=p.rest||late){const pl=(s.mark-p.c)*100*p.q;s.real+=pl;s.pos=null;s.trades.push({in:p.date,out:day.date,pct:f(pl/p.usd*100,4),usd:p.usd,pl:f(pl,4),buy:p.price,sell:f(S,1),scoreIn:f(p.k,3),scoreOut:f(Math.min(1,Math.max(0,Sim.score(day,b))),3),days:p.days,dip:f(p.dip*100,2),top:f(p.top*100,2),dayMove:f(p.move*100,2),rule:Sim.RULE,kind:p.kind});return{a:'sell',price:f(S,1),got:s.mark*100*p.q,late,pl,b}}}}
+  else if(s.want){const w=s.want,price=day.c[b],o=Sim.pick(day,b,usd);s.want=null                                     // filled one bar after the check
+   if(!o){s.day.why.push('cost');return{a:'avoid',k:w.k,why:'cost',b}}
+   s.day.bought=true;s.pos={price,...o,usd,n:s.n,kind:w.kind,date:day.date,k:w.k,days:0,dip:0,top:0,peak:price,rest:price*(1-Sim.TRAIL),move:price/day.open-1};s.mark=Sim.worth(s,day,b);return{a:'buy',k:w.k,price,b}}
+  else if(check&&!day.short&&!s.day.bought&&!s.day.why.includes('cost')&&b>=Sim.FIRST&&b<=Sim.LAST){const k=Sim.score(day,b)
    if(k<Sim.BUY){const why=Sim.avoid(day,b);if(!why)s.want={k,kind:Sim.kind(b)};else if(!s.day.why.includes(why)){s.day.why.push(why);return{a:'avoid',k,why,b}}}}
   if(b<n-1)return null
   if(s.pos)return{a:'hold',b}
