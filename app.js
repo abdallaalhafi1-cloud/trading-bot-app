@@ -32,7 +32,7 @@ async function gh(path,opt={},raw){let r;try{r=await fetch(API+path,{...opt,cach
 let tok=mem.get('tok')||'',busy=false,have=false
 const wait=ms=>new Promise(r=>setTimeout(r,ms)),say=(t,c='')=>{for(const i of['msg','omsg']){$(i).textContent=t;$(i).className=c}},lock=b=>{busy=b;for(const i of['toggle','check','sell','opaper'])$(i).disabled=b||!have}
 function screen(on){$('main').hidden=!on;$('setup').hidden=on}
-async function load(){const d=await gh('contents/data.json',{},true);const first=!have;have=true;show(d);lock(busy);if(first)window.botApi.startLive?.()}
+async function load(){const d=await gh('contents/data.json',{},true);const first=!have;have=true;show(d);lock(busy);if(first){window.botApi.startLive?.();if(!mem.get("welcome"))window.botApi.loadVoices?.()}}
 const last=async()=>(await gh('actions/workflows/bot.yml/runs?event=workflow_dispatch&per_page=1')).workflow_runs?.[0]
 const DONE={start:'Buying is on.',pause:'Buying is paused.',close:'Done. Check the log below for the sale.',check:'Up to date.',size:'The paper bot will use this from its next buy.'}
 async function act(a,more={}){if(busy)return;lock(true);say('Sending to your bot…');let sent=false
