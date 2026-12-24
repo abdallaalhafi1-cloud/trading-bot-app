@@ -1,0 +1,54 @@
+"use strict";{
+const{gh,el,$,usd,sg,cls,row,mem}=window.botApi,FIRST='2010-01-04',LAST='2026-12-11',files={}
+const year=async y=>files[y]??=await gh(`contents/history/${y}.json`,{},true).catch(e=>{delete files[y];throw e})
+async function days(from,n,after){const out=[];for(let y=+from.slice(0,4);y<=2026&&out.length<n;y++){const f=await year(y);for(const d of Object.keys(f).sort()){if((after?d>from:d>=from)&&out.length<n)out.push(Sim.decode(d,f[d]))}}return out}
+const nice=(d,o={weekday:'short',month:'short',day:'numeric',year:'numeric'})=>new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{...o,timeZone:'UTC'})
+const at=b=>{const m=575+b*5,h=Math.floor(m/60);return`${(h+11)%12+1}:${String(m%60).padStart(2,'0')} ${h<12?'AM':'PM'}`}
+let S=null,timer=0,runs=[];try{runs=JSON.parse(mem.get('runs'))||[]}catch{}
+const speed=()=>+document.querySelector('input[name=sp]:checked').value,size=()=>window.botApi.size||200
+const note=(when,text,c)=>{const v=el('div','ev');v.append(el('div','m',when),el('div',c,text));$('tlog').prepend(v)}
+function begin(ds,start){S={start,days:ds,di:0,bi:-1,s:Sim.fresh(),marks:[],usd:size(),play:true,done:false};$('tlog').replaceChildren();$('tpick').hidden=true;$('tlive').hidden=false;$('tend').hidden=true;$('tctl').hidden=false;$('tplay').textContent='Pause'
+ note(nice(ds[0].date),`Replay starts. The bot holds nothing and puts ${usd(S.usd,0)} into each trade.`);scrollTo(0,0);tick()}
+async function pick(from){const m=$('tmsg');m.className='m';m.textContent='Loading prices…';$('tgo').disabled=$('trand').disabled=true
+ try{const ds=await days(from,5);if(!ds.length)throw Error('There are no prices after that date.');m.textContent='';begin(ds,ds[0].date)}
+ catch(e){m.textContent=e.message;m.className='down'}finally{$('tgo').disabled=$('trand').disabled=false}}
+function decided(day){const r=Sim.decide(S.s,day,S.usd),when=nice(day.date,{weekday:'long'})+', 3:55 PM',k=r.k?.toFixed(2)
+ if(r.a==='buy'){S.marks.push({d:S.di,p:r.price,t:'Buy'});note(when,`Bought. Score ${k} is below 0.20, so the price was near its low for the day.`,'up')}
+ else if(r.a==='sell'){S.marks.push({d:S.di,p:r.price,t:'Sell'});note(when,`Sold for ${sg(r.pl)}. Score ${k} is above 0.80, so the price was near its high for the day.`,cls(r.pl))}
+ else if(r.a==='skip')note(nice(day.date,{weekday:'long'}),'Short day, or a gap in the price data. The bot sat out.')
+ else note(when,S.s.pos?`Kept holding. Score ${k} is not above 0.80.`:`Did nothing. Score ${k} is not below 0.20.`)}
+function step(){const day=S.days[S.di];if(S.bi<day.c.length-1){S.bi++;if(S.bi===day.c.length-1){decided(day);return'close'}}
+ else if(S.di<S.days.length-1){S.di++;S.bi=0}else{finish();return'end'}return''}
+function tick(){clearTimeout(timer);if(!S||!S.play||S.done)return;const r=step();draw();if(r!=='end')timer=setTimeout(tick,r==='close'?Math.min(1500,speed()*12):speed())}
+function draw(){const day=S.days[S.di],p=day.c[S.bi],k=day.short?null:Sim.score(day,Math.min(S.bi,76)),pl=Sim.pnl(S.s,p,S.usd)
+ $('twhen').textContent=`${nice(day.date)}, ${at(S.bi)} New York`;$('tprice').textContent=p.toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:1})
+ $('tpl').textContent=sg(pl);$('tpl').className=cls(pl);$('thold').textContent=S.s.pos?'Yes, since '+nice(S.s.pos.date,{weekday:'short',month:'short',day:'numeric'}):'No'
+ $('tscale').querySelector('i').style.left=(k??.5)*100+'%';$('tscore').textContent=k==null?'The bot sits this day out.':`Score now: ${k.toFixed(2)}. Only the score at 3:55 PM counts.`;chart()}
+function chart(){const c=$('tchart'),w=c.clientWidth,h=c.clientHeight,q=devicePixelRatio||1;if(!w)return;if(c.width!==Math.round(w*q)||c.height!==Math.round(h*q)){c.width=Math.round(w*q);c.height=Math.round(h*q)}const g=c.getContext('2d');g.setTransform(q,0,0,q,0,0);g.clearRect(0,0,w,h)
+ const from=Math.floor(S.di/5)*5,W=S.days.slice(from,from+5),top=26,bot=h-26,cw=w/5,X=(d,b)=>(d+(b+1)/78)*cw,pts=[]
+ W.forEach((y,d)=>{const last=from+d<S.di?y.c.length-1:from+d===S.di?S.bi:-1;for(let b=0;b<=last;b++)pts.push([d,b,y.c[b]])})
+ let lo=Infinity,hi=-Infinity;for(const[, ,p]of pts){lo=Math.min(lo,p);hi=Math.max(hi,p)}const mid=(lo+hi)/2,half=Math.max((hi-lo)/2,mid*.004)*1.12,Y=p=>bot-(p-mid+half)/(2*half)*(bot-top)
+ g.font='13px system-ui,sans-serif';g.textAlign='center';W.forEach((y,d)=>{if(d){g.fillStyle='#2b3a78';g.fillRect(d*cw,top,1,bot-top)}g.fillStyle=from+d===S.di?'#f2f5ff':'#b3bfe6';g.fillText(nice(y.date,{weekday:'short'}),(d+.5)*cw,h-7)})
+ g.lineWidth=2;g.lineJoin='round';let prev=null;for(const p of pts){const x=X(p[0],p[1]),y=Y(p[2]);if(prev){const a=from+prev[2],held=S.marks.reduce((v,m)=>m.d<a||(m.d===a&&p[0]!==prev[2])?m.t==='Buy':v,false);g.strokeStyle=held?'#f7e463':'#4fc1c6';g.beginPath();g.moveTo(prev[0],prev[1]);g.lineTo(x,y);g.stroke()}prev=[x,y,p[0]]}
+ for(const m of S.marks){if(m.d<from)continue;const x=X(m.d-from,77),y=Y(m.p),up=m.t==='Buy';g.fillStyle=up?'#4fc1c6':'#ff8d75';g.beginPath();g.arc(x,y,6,0,7);g.fill();g.font='600 14px system-ui,sans-serif';g.textAlign=x>w-40?'right':'center';const lx=x>w-40?w-4:x,ly=up?Math.min(bot-2,y+24):Math.max(14,y-13);g.strokeStyle='#0b1433';g.lineWidth=5;g.strokeText(m.t,lx,ly);g.lineWidth=2;g.fillText(m.t,lx,ly)}
+ if(prev&&!S.done){g.fillStyle='#fff';g.beginPath();g.arc(prev[0],prev[1],4,0,7);g.fill()}}
+function finish(){S.done=true;S.play=false;const a=S.days[0],z=S.days.at(-1),end=z.c.at(-1),pl=Sim.pnl(S.s,end,S.usd),hold=S.usd*(end/a.open-1)
+ runs=[{d:S.start,n:S.days.length,pl:+pl.toFixed(4),hold:+hold.toFixed(4),t:S.s.trades.length+(S.s.pos?1:0),usd:S.usd},...runs.filter(r=>r.d!==S.start)].slice(0,300);mem.set('runs',JSON.stringify(runs))
+ $('tctl').hidden=true;$('tend').hidden=false;$('tsum').textContent=S.s.pos?`${sg(pl)} so far, still holding`:S.s.trades.length?`Finished ${sg(pl)}`:'No trades this time'
+ $('tcmp').replaceChildren(row('The bot',sg(pl),cls(pl)),row('Just holding the Nasdaq',sg(hold),cls(hold)));$('tmore').hidden=z.date>=LAST;$('tmore').textContent=S.s.pos?'Keep going until it sells':'Play the next week';board()}
+async function more(){const b=$('tmore');b.disabled=true;$('tmsg2').textContent='';try{const n=await days(S.days.at(-1).date,5,true);if(!n.length)throw Error('That’s the end of the price data.');S.days.push(...n);S.done=false;S.play=true;$('tend').hidden=true;$('tctl').hidden=false;$('tplay').textContent='Pause';scrollTo(0,0);tick()}catch(e){$('tmsg2').textContent=e.message}finally{b.disabled=false}}
+function board(){const n=runs.length;$('tboard').hidden=!n;if(!n)return;const sum=k=>runs.reduce((a,r)=>a+r[k]/r.usd*size(),0),up=runs.filter(r=>r.pl>.005).length,dn=runs.filter(r=>r.pl<-.005).length
+ $('tstats').replaceChildren(row('Replays',String(n)),row('Made / lost / flat',`${up} / ${dn} / ${n-up-dn}`),row('The bot, total',sg(sum('pl')),cls(sum('pl'))),row('Just holding, total',sg(sum('hold')),cls(sum('hold'))))
+ $('truns').replaceChildren(...runs.slice(0,12).map(r=>row(nice(r.d)+(r.n>5?` (${r.n} days)`:''),r.t?sg(r.pl/r.usd*size()):'No trade',r.t?cls(r.pl):'m')))}
+$('tgo').addEventListener('click',()=>{const v=$('tdate').value;if(!v||v<FIRST||v>LAST){$('tmsg').className='down';$('tmsg').textContent='Pick a date from January 4, 2010 to December 11, 2026.';return}pick(v)})
+$('trand').addEventListener('click',()=>{const a=Date.parse(FIRST),b=Date.parse('2026-12-04'),d=new Date(a+Math.random()*(b-a)).toISOString().slice(0,10);$('tdate').value=d;pick(d)})
+$('tplay').addEventListener('click',()=>{S.play=!S.play;$('tplay').textContent=S.play?'Pause':'Play';tick()})
+$('tday').addEventListener('click',()=>{let r;do r=step();while(r!=='close'&&r!=='end');draw();clearTimeout(timer);if(S.play&&!S.done)timer=setTimeout(tick,600)})
+$('tskip').addEventListener('click',()=>{while(step()!=='end');draw();clearTimeout(timer)})
+$('tmore').addEventListener('click',more);const back=()=>{clearTimeout(timer);S=null;$('tpick').hidden=false;$('tlive').hidden=true;scrollTo(0,0)};$('tnew').addEventListener('click',back);$('tquit').addEventListener('click',back)
+let arm=0;$('tclear').addEventListener('click',()=>{if(Date.now()-arm<4000){runs=[];mem.del('runs');$('tclear').textContent='Clear results';arm=0;board()}else{arm=Date.now();$('tclear').textContent='Tap again to clear';setTimeout(()=>{$('tclear').textContent='Clear results'},4000)}})
+new ResizeObserver(()=>S&&S.bi>=0&&chart()).observe($('tchart'))
+const tab=t=>{for(const x of['bot','train']){$('p-'+x).hidden=x!==t;$('n-'+x).setAttribute('aria-current',x===t?'page':'false')}if(t==='bot'&&S&&S.play&&!S.done){S.play=false;clearTimeout(timer);$('tplay').textContent='Play'}scrollTo(0,0)}
+$('n-bot').addEventListener('click',()=>tab('bot'));$('n-train').addEventListener('click',()=>{tab('train');board()})
+$('tdate').value='2020-03-16';board()
+}

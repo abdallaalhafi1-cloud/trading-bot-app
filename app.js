@@ -12,7 +12,7 @@ function nextCheck(now){for(let i=0;i<12;i++){const day=ny(new Date(+now+i*864e5
 function calc(){const a=Math.min(1e6,Math.max(0,num($('amt').value)));$('calc').replaceChildren(row('Average trade',sg(a*.0042),'up'),row('Average year',sg(a*.12,0),'up'),row('Average losing trade',sg(-a*.0176),'down'),row('Worst trade',sg(-a*.098,0),'down'),row('A bad year (1 in 20)',sg(-a*.067,0),'down'),row('A crash like 2000–2002',sg(-a*.55,0),'down'))}
 function clock(){const n=nextCheck(new Date());$('next').textContent=n?'Next check: '+n.toLocaleString('en-US',{weekday:'long',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' your time':''
  const a=Date.parse('2026-12-28'),b=Date.parse('2027-03-28'),d=Date.now(),left=Math.ceil((b-d)/864e5);$('bar').style.width=Math.min(100,Math.max(0,(d-a)/(b-a)*100))+'%';$('trial').textContent=d<a?'Starts Monday, December 28.':left>0?`${left} days left, until March 28.`:'The three months are up. Time to review the results.'}
-function show(d){const r=d.res||{},s=d.signal,age=(Date.now()-Date.parse(d.updated))/36e5
+function show(d){window.botApi.size=num(d.usd)||200;const r=d.res||{},s=d.signal,age=(Date.now()-Date.parse(d.updated))/36e5
  $('head').textContent=d.buying?'Buying is on':'Buying is paused';$('sub').textContent='Paper money only. Updated '+new Date(d.updated).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});$('sub').className=age>100?'warn':'m';if(age>100)$('sub').textContent+='. This may be out of date.'
  $('profit').textContent=sg(r.total);$('profit').className='big '+cls(r.total);$('hold').textContent=d.pos?`${usd(d.pos.value)} of QQQ (${sg(d.pos.pl)})`:'Nothing';$('closed').textContent=num(r.closed)?`${num(r.closed)}, ${num(r.wins)} won`:'None yet'
  $('scale').querySelector('i')?.remove();if(s){const i=el('i');i.style.left=Math.min(100,Math.max(0,num(s.score)*100))+'%';$('scale').append(i)}
@@ -49,5 +49,6 @@ function draw(){$('ideas').replaceChildren(...ideas.map((t,i)=>{const r=el('div'
 $('f').addEventListener('submit',e=>{e.preventDefault();const t=$('idea').value.trim();if(!t)return;ideas.unshift(t);$('imsg').textContent=mem.set('ideas',JSON.stringify(ideas))?'Saved on this phone.':'This phone won’t save ideas. Copy them now.';$('idea').value='';draw()})
 $('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText('Ideas for my trading bot app:\n'+ideas.map(x=>'- '+x).join('\n'));$('imsg').textContent='Copied.'}catch{$('imsg').textContent='Copying didn’t work.'}})
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tok&&have&&!busy)open()})
+window.botApi={gh,el,$,usd,sg,cls,row,mem,size:200}
 draw();if(tok)open();else screen(false)
 }
