@@ -1,25 +1,28 @@
 "use strict";
 // The bot's rule, replayed on past days. Same rule as bot.py. No page code here, so it can be tested alone.
 // Checks every 10 minutes. From 10:30am it buys when the score is below 0.2, at most once a day: a call option about a month
-// from expiry, at the strike nearest the price that the order amount covers. It sells when the index is 200 points below its
-// high since the buy, or 5 trading days before expiry. 200 points is 0.76% of the late-2026 Nasdaq-100, so older, lower prices use 0.76%.
-// Old option prices aren't stored. They're estimated with the Black-Scholes formula from recent volatility, and each trade is
+// from expiry, at the strike nearest the price that the order amount covers. It sells when the index is 600 points below its
+// high since the buy, or 5 trading days before expiry. 600 points is 2.28% of the late-2026 Nasdaq-100, so older, lower prices use 2.28%.
+// Old option prices aren't stored. They're estimated with the Black-Scholes formula from the VXN index,
+// matched to real QQQ option prices of 23 December 2026 (LEVEL and SLOPE), and each trade is
 // scaled to QQQ at $678, so $200 buys what it would buy now.
-const Sim={BUY:.2,TRAIL:200/26300,COST:.03,QQQ:678,LIFE:20,OUT:5,RULE:'options',FIRST:11,LAST:75,
+const Sim={BUY:.2,TRAIL:600/26300,SLOW:200/26300,LEVEL:.79,SLOPE:.45,RATE:.02,QQQ:678,LIFE:20,OUT:5,RULE:'options600',FIRST:11,LAST:75,
  // {o, b:"close change,high above close,low below close ..."} in tenths of a point
  decode(date,x){let c=x.o;const h=[],l=[],cl=[];for(const t of x.b.split(' ')){const[a,b,e]=t.split(',').map(Number);c+=a;cl.push(c/10);h.push((c+b)/10);l.push((c-e)/10)}return{date,open:x.o/10,h,l,c:cl,short:!!x.short}},
  score(day,upto){let hi=-Infinity,lo=Infinity;for(let i=0;i<=upto;i++){hi=Math.max(hi,day.h[i]);lo=Math.min(lo,day.l[i])}return hi>lo?(day.c[upto]-lo)/(hi-lo):.5},
  fresh(){return{pos:null,real:0,trades:[],n:0,mark:0}},
  // extra = {avg: 200-day average before that day, news: major report on the next trading day}
- avoid(day,b){const x=day.extra||{},p=day.c[b];if(x.avg&&p<x.avg)return'trend';if(x.news)return'news';let hi=-Infinity,lo=Infinity;for(let i=0;i<=b;i++){hi=Math.max(hi,day.h[i]);lo=Math.min(lo,day.l[i])}return(hi-lo)/p<Sim.TRAIL?'slow':null},
+ avoid(day,b){const x=day.extra||{},p=day.c[b];if(x.avg&&p<x.avg)return'trend';if(x.news)return'news';let hi=-Infinity,lo=Infinity;for(let i=0;i<=b;i++){hi=Math.max(hi,day.h[i]);lo=Math.min(lo,day.l[i])}return(hi-lo)/p<Sim.SLOW?'slow':null},
  kind(b){return b<29?'Morning':b<59?'Midday':'Late day'},
  norm(x){const t=1/(1+.2316419*Math.abs(x)),p=Math.exp(-x*x/2)*.3989422804*t*(.31938153+t*(-.356563782+t*(1.781477937+t*(-1.821255978+t*1.330274429))));return x>0?1-p:p},
  // Estimated price of one call per share: price S, strike K, days left in trading days, yearly volatility v.
  call(S,K,left,v){if(left<=0)return Math.max(0,S-K);const q=v*Math.sqrt(left/252),d=Math.log(S/K)/q+q/2;return S*Sim.norm(d)-K*Sim.norm(d-q)},
- vol(day){return Math.max(.12,(day.extra?.v||.14)*1.15+.02)},
- pick(day,b,usd){const S=Sim.QQQ,left=Sim.LIFE+1-(b+1)/78,v=Sim.vol(day);for(let K=Math.ceil(S);K<=S*1.15;K++){const c=Sim.call(S,K,left,v)+Sim.COST;if(c*100<=usd)return c>=.05?{K,c,q:Math.floor(usd/(c*100))}:null}return null},
+ vol(day,b){const[a,z]=day.extra?.iv||[.2,.2];return a+(z-a)*(b+1)/78},
+ est(S,K,left,v){return Sim.call(S*Math.exp(Sim.RATE*Math.max(0,left)/252),K,left,Math.max(.06,v*Sim.LEVEL-Sim.SLOPE*Math.log(K/S)))},
+ cost(x){return .02+.004*x},                         // half the gap between buying and selling price
+ pick(day,b,usd){const S=Sim.QQQ,left=Sim.LIFE+1-(b+1)/78,v=Sim.vol(day,b);for(let K=Math.ceil(S);K<=S*1.15;K++){const m=Sim.est(S,K,left,v),c=m+Sim.cost(m);if(c*100<=usd)return c>=.05?{K,c,q:Math.floor(usd/(c*100))}:null}return null},
  // What the option could be sold for now, per share.
- worth(s,day,b){const p=s.pos;return Math.max(0,Sim.call(Sim.QQQ*day.c[b]/p.price,p.K,Sim.LIFE+1-(s.n-p.n)-(b+1)/78,Sim.vol(day))-Sim.COST)},
+ worth(s,day,b){const p=s.pos;const m=Sim.est(Sim.QQQ*day.c[b]/p.price,p.K,Sim.LIFE+1-(s.n-p.n)-(b+1)/78,Sim.vol(day,b));return Math.max(0,m-Sim.cost(m))},
  pnl(s){return s.real+(s.pos?(s.mark-s.pos.c)*100*s.pos.q:0)},
  stop(s){return s.pos?s.pos.peak*(1-Sim.TRAIL):null},
  // One 5-minute bar. Returns a buy, a sell, a new reason for skipping a buy, what happened at the close, or null.
