@@ -7,16 +7,17 @@ const usd=(x,d=2)=>'$'+Math.abs(num(x)).toLocaleString('en-US',{minimumFractionD
 const row=(a,b,c)=>{const r=el('div','row');r.append(el('span','m',a),el('span',c,b));return r}
 const OFF=['2026-12-24','2026-12-25','2027-01-01','2027-01-18','2027-02-15','2027-03-26','2027-05-31','2027-06-18','2027-07-05','2027-09-06','2027-11-25','2027-11-26','2027-12-24']
 const ny=d=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(d).map(x=>[x.type,x.value]));return{day:`${p.year}-${p.month}-${p.day}`,h:+p.hour}}
-function nextCheck(now){for(let i=0;i<12;i++){const day=ny(new Date(+now+i*864e5)).day,wd=new Date(day+'T12:00:00Z').getUTCDay();if(wd%6===0||OFF.includes(day))continue
- for(const h of['19','20']){const t=new Date(`${day}T${h}:55:00Z`);if(ny(t).h===15&&t>now)return t}}}
-function calc(){const a=Math.min(1e6,Math.max(0,num($('amt').value)));$('calc').replaceChildren(row('Average trade',sg(a*.002),'up'),row('Average year',sg(a*.053,0),'up'),row('Average losing trade',sg(-a*.0064),'down'),row('Worst trade',sg(-a*.028,0),'down'),row('A bad year (1 in 20)',sg(-a*.043,0),'down'))}
-function clock(){const n=nextCheck(new Date());$('next').textContent=n?n.toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' your time':'Not known yet'
+// The trading day that is open now, or the next one: when it opens, when buying starts and when it closes.
+function market(now){for(let i=0;i<12;i++){const day=ny(new Date(+now+i*864e5)).day,wd=new Date(day+'T12:00:00Z').getUTCDay();if(wd%6===0||OFF.includes(day))continue
+ for(const h of['13','14']){const o=new Date(`${day}T${h}:30:00Z`),close=new Date(+o+390*6e4);if(ny(o).h===9&&close>now)return{open:o,buy:new Date(+o+60*6e4),close,on:o<=now}}}}
+function calc(){const a=Math.min(1e6,Math.max(0,num($('amt').value)));$('calc').replaceChildren(row('Average trade',sg(a*.0004),'up'),row('Average year',sg(a*.032,0),'up'),row('Average losing trade',sg(-a*.0054),'down'),row('Worst trade',sg(-a*.031,0),'down'),row('A bad year (1 in 20)',sg(-a*.112,0),'down'))}
+function clock(){const m=market(new Date()),n=m?.open;$('next').textContent=m?.on?'Now, about every 10 minutes':n?n.toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' your time':'Not known yet'
  const a=Date.parse('2026-12-28'),b=Date.parse('2027-03-28'),d=Date.now(),left=Math.ceil((b-d)/864e5);$('bar').style.width=Math.min(100,Math.max(0,(d-a)/(b-a)*100))+'%';$('trial').textContent=d<a?'Starts Monday, December 28.':left>0?`${left} days left, until March 28.`:'The three months are up. Time to review the results.'}
 function show(d){const r=d.res||{},s=d.signal,age=(Date.now()-Date.parse(d.updated))/36e5
  $('head').textContent=d.buying?'Buying is on':'Buying is paused';$('head').className=d.buying?'chip on':'chip';$('sub').textContent='Updated '+new Date(d.updated).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});$('sub').className=age>100?'warn':'m';if(age>100)$('sub').textContent+='. This may be out of date.'
  ui.money($('profit'),sg(r.total));let sum=0;const pts=[...(r.trades||[])].reverse().map(t=>sum+=num(t.pl));if(d.pos)pts.push(num(r.total));ui.line($('curve'),pts.length?[0,...pts]:null,num(r.total)<0?'var(--down)':'var(--lime)');$('cnote').textContent=pts.length?'':'Your line starts with the bot’s first trade.';$('hold').textContent=d.pos?`${usd(d.pos.value)} of QQQ (${sg(d.pos.pl)})`:'Nothing';$('closed').textContent=num(r.closed)?`${num(r.closed)}, ${num(r.wins)} won`:'None yet'
  ui.dial($('dial'),s?num(s.score):null)
- $('sigt').textContent=s?'Last check':'No check yet';$('sig').textContent=s?`QQQ was ${usd(s.price)} on ${s.time} New York. Below 0.20 near the close, the bot buys.`:'The bot scores where the price sits in the day’s range, from low to high.'
+ $('sigt').textContent=s?'Last check':'No check yet';$('sig').textContent=s?`QQQ was ${usd(s.price)} on ${s.time} New York. Below 0.20, the bot looks to buy.`:'The bot scores where the price sits in the day’s range, from low to high.'
  $('tlabel').textContent=d.buying?'Pause buying':'Start buying';$('toggle').querySelector('path').setAttribute('d',d.buying?'M9 5v14M15 5v14':'M8 5l11 7-11 7z');$('toggle').dataset.a=d.buying?'pause':'start'
  $('rules').textContent=`${usd(d.usd)} a trade, one at a time. New buys stop after ${usd(d.maxloss)} of total losses. It sells when QQQ falls 200 Nasdaq points (about ${usd(d.gap||4.87)}) below its highest price since the buy.`
  if(d.name)mem.set('name',String(d.name).slice(0,40));$('olive').textContent=usd(d.usd);window.botApi.paper=r.trades||[]
@@ -52,7 +53,7 @@ $('f').addEventListener('submit',e=>{e.preventDefault();const t=$('idea').value.
 $('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText('Ideas for my trading bot app:\n'+ideas.map(x=>'- '+x).join('\n'));$('imsg').textContent='Copied.'}catch{$('imsg').textContent='Copying didn’t work.'}})
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tok&&have&&!busy)open()})
 const good=v=>Number.isFinite(v)&&v>=1&&v<=100000
-{const v=+mem.get('amt');window.botApi={nextCheck,gh,el,$,usd,sg,cls,row,mem,num,paper:[],size:good(v)?v:200}}
+{const v=+mem.get('amt');window.botApi={market,ny,gh,el,$,usd,sg,cls,row,mem,num,paper:[],size:good(v)?v:200}}
 $('amt').value=window.botApi.size;mark();$('otrain').textContent=usd(window.botApi.size);calc()
 function saveAmt(){const v=Math.round(+$('amt').value*100)/100;if(!good(v)){say('Enter an amount from $1 to $100,000.','down');return 0}window.botApi.size=v;mem.set('amt',String(v));$('otrain').textContent=usd(v);return v}
 $('osave').addEventListener('click',()=>{if(busy)return;const v=saveAmt();if(v)say(`Training will use ${usd(v)} from the next replay.`,'up')})
