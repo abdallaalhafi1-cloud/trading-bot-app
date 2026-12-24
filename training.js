@@ -4,22 +4,25 @@ const year=async y=>files[y]??=await gh(`contents/history/${y}.json`,{},true).ca
 async function days(from,n,after){const out=[];for(let y=+from.slice(0,4);y<=2026&&out.length<n;y++){const f=await year(y);for(const d of Object.keys(f).sort()){if((after?d>from:d>=from)&&out.length<n)out.push(Sim.decode(d,f[d]))}}return out}
 const nice=(d,o={weekday:'short',month:'short',day:'numeric',year:'numeric'})=>new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{...o,timeZone:'UTC'})
 const at=b=>{const m=575+b*5,h=Math.floor(m/60);return`${(h+11)%12+1}:${String(m%60).padStart(2,'0')} ${h<12?'AM':'PM'}`}
-let S=null,timer=0,runs=[];try{runs=JSON.parse(mem.get('runs'))||[]}catch{}
-const speed=()=>+document.querySelector('input[name=sp]:checked').value,size=()=>window.botApi.size||200
+let S=null,timer=0,runs=[],flash=0;try{runs=JSON.parse(mem.get('runs'))||[]}catch{}
+const speed=()=>+document.querySelector('input[name=sp]:checked').value,size=()=>window.botApi.size
 const note=(when,text,c)=>{const v=el('div','ev');v.append(el('div','m',when),el('div',c,text));$('tlog').prepend(v)}
-function begin(ds,start){S={start,days:ds,di:0,bi:-1,s:Sim.fresh(),marks:[],usd:size(),play:true,done:false};$('tlog').replaceChildren();$('tpick').hidden=true;$('tlive').hidden=false;$('tend').hidden=true;$('tctl').hidden=false;$('tplay').textContent='Pause'
- note(nice(ds[0].date),`Replay starts. The bot holds nothing and puts ${usd(S.usd,0)} into each trade.`);scrollTo(0,0);tick()}
-async function pick(from){const m=$('tmsg');m.className='m';m.textContent='Loading prices…';$('tgo').disabled=$('trand').disabled=true
- try{const ds=await days(from,5);if(!ds.length)throw Error('There are no prices after that date.');m.textContent='';begin(ds,ds[0].date)}
+function order(t,c){const o=$('tord');o.textContent=t;o.className=c;o.hidden=false;clearTimeout(flash);flash=setTimeout(()=>{o.hidden=true},5000)}
+function begin(ds,start){$('tord').hidden=true;S={start,days:ds,di:0,bi:-1,s:Sim.fresh(),marks:[],usd:size(),play:true,done:false};$('tlog').replaceChildren();$('tpick').hidden=true;$('tlive').hidden=false;$('tend').hidden=true;$('tctl').hidden=false;$('tplay').textContent='Pause'
+ note(nice(ds[0].date),`Replay starts. The bot holds nothing and puts ${usd(S.usd)} into each trade.`);scrollTo(0,0);tick()}
+async function pick(from,find){const m=$('tmsg');m.className='m';m.textContent='Loading prices…';$('tgo').disabled=$('trand').disabled=true
+ try{let ds=await days(from,find?70:5);if(find){const s=Sim.fresh(),i=ds.findIndex(d=>Sim.decide(s,d,1).a==='buy'),a=Math.max(0,i-Math.floor(Math.random()*4));ds=ds.slice(a,a+5)}if(!ds.length)throw Error('There are no prices after that date.');m.textContent='';begin(ds,ds[0].date)}
  catch(e){m.textContent=e.message;m.className='down'}finally{$('tgo').disabled=$('trand').disabled=false}}
 function decided(day){const r=Sim.decide(S.s,day,S.usd),when=nice(day.date,{weekday:'long'})+', 3:55 PM',k=r.k?.toFixed(2)
- if(r.a==='buy'){S.marks.push({d:S.di,p:r.price,t:'Buy'});note(when,`Bought. Score ${k} is below 0.20, so the price was near its low for the day.`,'up')}
- else if(r.a==='sell'){S.marks.push({d:S.di,p:r.price,t:'Sell'});note(when,`Sold for ${sg(r.pl)}. Score ${k} is above 0.80, so the price was near its high for the day.`,cls(r.pl))}
+ if(r.a==='buy'){S.marks.push({d:S.di,p:r.price,t:'Buy'});order(`BUY ${usd(S.usd)} at ${r.price.toLocaleString('en-US')}`,'up');note(when,`Bought ${usd(S.usd)} of the Nasdaq at ${r.price.toLocaleString('en-US')}. Score ${k} is below 0.20, so the price was near its low for the day.`,'up')}
+ else if(r.a==='sell'){S.marks.push({d:S.di,p:r.price,t:'Sell'});order(`SOLD: ${r.pl>0?'won':'lost'} ${usd(r.pl)}`,cls(r.pl));window.botApi.saveTrade(S.s.trades.at(-1));note(when,`Sold. ${r.pl>0?'Won':'Lost'} ${usd(r.pl)}, saved to Trades. Score ${k} is above 0.80, so the price was near its high for the day.`,cls(r.pl))}
  else if(r.a==='skip')note(nice(day.date,{weekday:'long'}),'Short day, or a gap in the price data. The bot sat out.')
  else note(when,S.s.pos?`Kept holding. Score ${k} is not above 0.80.`:`Did nothing. Score ${k} is not below 0.20.`)}
-function step(){const day=S.days[S.di];if(S.bi<day.c.length-1){S.bi++;if(S.bi===day.c.length-1){decided(day);return'close'}}
- else if(S.di<S.days.length-1){S.di++;S.bi=0}else{finish();return'end'}return''}
-function tick(){clearTimeout(timer);if(!S||!S.play||S.done)return;const r=step();draw();if(r!=='end')timer=setTimeout(tick,r==='close'?Math.min(1500,speed()*12):speed())}
+function step(){const day=S.days[S.di];if(S.bi<day.c.length-1){S.bi++;if(S.bi===day.c.length-1){const n=S.marks.length;decided(day);return S.marks.length>n?'order':'close'}}
+ else if(S.di<S.days.length-1){S.di++;S.bi=0}else return'end';return''}
+// At the last loaded day: load more while a trade is open, or while looking for the next one.
+async function ended(){const me=S;if((S.s.pos||(S.seek&&S.s.trades.length===S.base))&&S.days.at(-1).date<LAST){let n;try{n=await days(S.days.at(-1).date,1,true)}catch(e){if(S===me){finish();$('tmsg2').textContent=e.message}return false}if(S!==me)return false;if(n.length){S.days.push(...n);return true}}finish();return false}
+function tick(){clearTimeout(timer);if(!S||!S.play||S.done)return;const r=step();draw();if(r==='end')ended().then(m=>m&&tick());else timer=setTimeout(tick,r==='order'?2500:r==='close'?Math.min(1200,speed()*10):speed())}
 function draw(){const day=S.days[S.di],p=day.c[S.bi],k=day.short?null:Sim.score(day,Math.min(S.bi,76)),pl=Sim.pnl(S.s,p,S.usd)
  $('twhen').textContent=`${nice(day.date)}, ${at(S.bi)} New York`;$('tprice').textContent=p.toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:1})
  $('tpl').textContent=sg(pl);$('tpl').className=cls(pl);$('thold').textContent=S.s.pos?'Yes, since '+nice(S.s.pos.date,{weekday:'short',month:'short',day:'numeric'}):'No'
@@ -34,21 +37,21 @@ function chart(){const c=$('tchart'),w=c.clientWidth,h=c.clientHeight,q=devicePi
  if(prev&&!S.done){g.fillStyle='#fff';g.beginPath();g.arc(prev[0],prev[1],4,0,7);g.fill()}}
 function finish(){S.done=true;S.play=false;const a=S.days[0],z=S.days.at(-1),end=z.c.at(-1),pl=Sim.pnl(S.s,end,S.usd),hold=S.usd*(end/a.open-1)
  runs=[{d:S.start,n:S.days.length,pl:+pl.toFixed(4),hold:+hold.toFixed(4),t:S.s.trades.length+(S.s.pos?1:0),usd:S.usd},...runs.filter(r=>r.d!==S.start)].slice(0,300);mem.set('runs',JSON.stringify(runs))
- $('tctl').hidden=true;$('tend').hidden=false;$('tsum').textContent=S.s.pos?`${sg(pl)} so far, still holding`:S.s.trades.length?`Finished ${sg(pl)}`:'No trades this time'
- $('tcmp').replaceChildren(row('The bot',sg(pl),cls(pl)),row('Just holding the Nasdaq',sg(hold),cls(hold)));$('tmore').hidden=z.date>=LAST;$('tmore').textContent=S.s.pos?'Keep going until it sells':'Play the next week';board()}
-async function more(){const b=$('tmore');b.disabled=true;$('tmsg2').textContent='';try{const n=await days(S.days.at(-1).date,5,true);if(!n.length)throw Error('That’s the end of the price data.');S.days.push(...n);S.done=false;S.play=true;$('tend').hidden=true;$('tctl').hidden=false;$('tplay').textContent='Pause';scrollTo(0,0);tick()}catch(e){$('tmsg2').textContent=e.message}finally{b.disabled=false}}
+ $('tctl').hidden=true;$('tend').hidden=false;const n=S.s.trades.length;$('tsum').textContent=S.s.pos?`${sg(pl)} so far, still holding`:n?`${n} trade${n>1?'s':''}, ${sg(pl)}`:'No trades this week'
+ $('tcmp').replaceChildren(row('The bot',sg(pl),cls(pl)),row('Just holding the Nasdaq',sg(hold),cls(hold)));$('tmore').hidden=z.date>=LAST;$('tmore').textContent=n?'Play until the next trade':'Play until it trades';board();window.botApi.sync()}
+async function more(){const b=$('tmore');b.disabled=true;$('tmsg2').textContent='';try{const n=await days(S.days.at(-1).date,1,true);if(!n.length)throw Error('That’s the end of the price data.');S.days.push(...n);S.done=false;S.seek=true;S.base=S.s.trades.length;S.play=true;$('tend').hidden=true;$('tctl').hidden=false;$('tplay').textContent='Pause';scrollTo(0,0);tick()}catch(e){$('tmsg2').textContent=e.message}finally{b.disabled=false}}
 function board(){const n=runs.length;$('tboard').hidden=!n;if(!n)return;const sum=k=>runs.reduce((a,r)=>a+r[k]/r.usd*size(),0),up=runs.filter(r=>r.pl>.005).length,dn=runs.filter(r=>r.pl<-.005).length
  $('tstats').replaceChildren(row('Replays',String(n)),row('Made / lost / flat',`${up} / ${dn} / ${n-up-dn}`),row('The bot, total',sg(sum('pl')),cls(sum('pl'))),row('Just holding, total',sg(sum('hold')),cls(sum('hold'))))
  $('truns').replaceChildren(...runs.slice(0,12).map(r=>row(nice(r.d)+(r.n>5?` (${r.n} days)`:''),r.t?sg(r.pl/r.usd*size()):'No trade',r.t?cls(r.pl):'m')))}
 $('tgo').addEventListener('click',()=>{const v=$('tdate').value;if(!v||v<FIRST||v>LAST){$('tmsg').className='down';$('tmsg').textContent='Pick a date from January 4, 2010 to December 11, 2026.';return}pick(v)})
-$('trand').addEventListener('click',()=>{const a=Date.parse(FIRST),b=Date.parse('2026-12-04'),d=new Date(a+Math.random()*(b-a)).toISOString().slice(0,10);$('tdate').value=d;pick(d)})
+$('trand').addEventListener('click',()=>{const a=Date.parse(FIRST),b=Date.parse('2026-09-01'),d=new Date(a+Math.random()*(b-a)).toISOString().slice(0,10);$('tdate').value=d;pick(d,true)})
 $('tplay').addEventListener('click',()=>{S.play=!S.play;$('tplay').textContent=S.play?'Pause':'Play';tick()})
-$('tday').addEventListener('click',()=>{let r;do r=step();while(r!=='close'&&r!=='end');draw();clearTimeout(timer);if(S.play&&!S.done)timer=setTimeout(tick,600)})
-$('tskip').addEventListener('click',()=>{while(step()!=='end');draw();clearTimeout(timer)})
+$('tday').addEventListener('click',()=>{let r;do r=step();while(!r);draw();clearTimeout(timer);if(r==='end'){ended().then(m=>{if(m)tick()});return}if(S.play)timer=setTimeout(tick,r==='order'?2500:600)})
+$('tskip').addEventListener('click',async()=>{clearTimeout(timer);S.play=false;const b=$('tskip');b.disabled=true;try{do{while(step()!=='end');draw()}while(await ended())}finally{b.disabled=false}})
 $('tmore').addEventListener('click',more);const back=()=>{clearTimeout(timer);S=null;$('tpick').hidden=false;$('tlive').hidden=true;scrollTo(0,0)};$('tnew').addEventListener('click',back);$('tquit').addEventListener('click',back)
 let arm=0;$('tclear').addEventListener('click',()=>{if(Date.now()-arm<4000){runs=[];mem.del('runs');$('tclear').textContent='Clear results';arm=0;board()}else{arm=Date.now();$('tclear').textContent='Tap again to clear';setTimeout(()=>{$('tclear').textContent='Clear results'},4000)}})
 new ResizeObserver(()=>S&&S.bi>=0&&chart()).observe($('tchart'))
-const tab=t=>{for(const x of['bot','train']){$('p-'+x).hidden=x!==t;$('n-'+x).setAttribute('aria-current',x===t?'page':'false')}if(t==='bot'&&S&&S.play&&!S.done){S.play=false;clearTimeout(timer);$('tplay').textContent='Play'}scrollTo(0,0)}
-$('n-bot').addEventListener('click',()=>tab('bot'));$('n-train').addEventListener('click',()=>{tab('train');board()})
+const tab=t=>{for(const x of['bot','train','trades','order']){$('p-'+x).hidden=x!==t;$('n-'+x).setAttribute('aria-current',x===t?'page':'false')}if(t!=='train'&&S&&S.play&&!S.done){S.play=false;clearTimeout(timer);$('tplay').textContent='Play'}scrollTo(0,0)}
+$('n-bot').addEventListener('click',()=>tab('bot'));$('n-train').addEventListener('click',()=>{tab('train');board()});$('n-order').addEventListener('click',()=>tab('order'));for(const i of['n-trades','tosee'])$(i).addEventListener('click',()=>{tab('trades');window.botApi.showTrades()})
 $('tdate').value='2020-03-16';board()
 }
