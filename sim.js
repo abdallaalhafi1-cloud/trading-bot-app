@@ -1,13 +1,13 @@
 "use strict";
 // The bot's rule, replayed on past days. Same rule as bot.py. No page code here, so it can be tested alone.
-// Checks every 10 minutes. From 10:30am it buys when the score is below 0.2, at most once a day. On a day with no trade by 2:30pm it buys anyway. It buys a call option about a month
+// Checks every 10 minutes. From 10:30am it buys when the score is below 0.2, at most once a day and not on a day it sold for a win. On a day with no trade by 2:30pm it buys anyway. It buys a call option about a month
 // from expiry, at the strike nearest the price that the order amount covers. From the next day it sells when the index
 // gets back to the day before's high, if that's above the buy. It also sells when the index is 600 points below its
 // high since the buy, or 5 trading days before expiry. 600 points is 2.28% of the late-2026 Nasdaq-100, so older, lower prices use 2.28%.
 // Old option prices aren't stored. They're estimated with the Black-Scholes formula from the VXN index,
 // matched to real QQQ option prices of 23 December 2026 (LEVEL and SLOPE), and each trade is
 // scaled to QQQ at $678, so $200 buys what it would buy now.
-const Sim={BUY:.2,TRAIL:600/26300,SLOW:200/26300,LEVEL:.79,SLOPE:.45,RATE:.02,QQQ:678,LIFE:20,OUT:5,RULE:'highs600',FIRST:11,LAST:75,FORCE:59,
+const Sim={BUY:.2,TRAIL:600/26300,SLOW:200/26300,LEVEL:.79,SLOPE:.45,RATE:.02,QQQ:678,LIFE:20,OUT:5,RULE:'stopwin',FIRST:11,LAST:75,FORCE:59,
  // {o, b:"close change,high above close,low below close ..."} in tenths of a point
  decode(date,x){let c=x.o;const h=[],l=[],cl=[];for(const t of x.b.split(' ')){const[a,b,e]=t.split(',').map(Number);c+=a;cl.push(c/10);h.push((c+b)/10);l.push((c-e)/10)}return{date,open:x.o/10,h,l,c:cl,short:!!x.short}},
  score(day,upto){let hi=-Infinity,lo=Infinity;for(let i=0;i<=upto;i++){hi=Math.max(hi,day.h[i]);lo=Math.min(lo,day.l[i])}return hi>lo?(day.c[upto]-lo)/(hi-lo):.5},
@@ -27,16 +27,16 @@ const Sim={BUY:.2,TRAIL:600/26300,SLOW:200/26300,LEVEL:.79,SLOPE:.45,RATE:.02,QQ
  pnl(s){return s.real+(s.pos?(s.mark-s.pos.c)*100*s.pos.q:0)},
  stop(s){return s.pos?s.pos.peak*(1-Sim.TRAIL):null},
  // One 5-minute bar. Returns a buy, a sell, a new reason for skipping a buy, what happened at the close, or null.
- bar(s,day,b,usd){const n=day.c.length,p=s.pos,check=b%2===1,f=(x,d)=>+x.toFixed(d);if(!b){s.ph=s.hi;s.hi=0;s.n++;s.day={bought:false,why:[],held:!!p};s.want=null}
+ bar(s,day,b,usd){const n=day.c.length,p=s.pos,check=b%2===1,f=(x,d)=>+x.toFixed(d);if(!b){s.ph=s.hi;s.hi=0;s.n++;s.day={bought:false,why:[],held:!!p,won:false};s.want=null}
   s.hi=Math.max(s.hi,day.h[b])
   if(p){if(!b)p.days++
    p.peak=Math.max(p.peak,day.h[b]);s.mark=Sim.worth(s,day,b);const g=s.mark/p.c-1;p.dip=Math.min(p.dip,g);p.top=Math.max(p.top,g)
    if(check){const S=day.c[b],late=Sim.LIFE+1-(s.n-p.n)-(b+1)/78<=Sim.OUT;p.rest=Sim.stop(s);const high=!(S<=p.rest||late)&&p.days>0&&S>=s.ph&&S>p.price
-    if(S<=p.rest||late||high){const pl=(s.mark-p.c)*100*p.q;s.real+=pl;s.pos=null;s.trades.push({in:p.date,out:day.date,pct:f(pl/p.usd*100,4),usd:p.usd,pl:f(pl,4),buy:p.price,sell:f(S,1),scoreIn:f(p.k,3),scoreOut:f(Math.min(1,Math.max(0,Sim.score(day,b))),3),days:p.days,dip:f(p.dip*100,2),top:f(p.top*100,2),dayMove:f(p.move*100,2),rule:Sim.RULE,kind:p.kind});return{a:'sell',price:f(S,1),got:s.mark*100*p.q,late,high,pl,b}}}}
+    if(S<=p.rest||late||high){const pl=(s.mark-p.c)*100*p.q;s.real+=pl;s.pos=null;s.day.won=pl>0;s.trades.push({in:p.date,out:day.date,pct:f(pl/p.usd*100,4),usd:p.usd,pl:f(pl,4),buy:p.price,sell:f(S,1),scoreIn:f(p.k,3),scoreOut:f(Math.min(1,Math.max(0,Sim.score(day,b))),3),days:p.days,dip:f(p.dip*100,2),top:f(p.top*100,2),dayMove:f(p.move*100,2),rule:Sim.RULE,kind:p.kind});return{a:'sell',price:f(S,1),got:s.mark*100*p.q,late,high,pl,b}}}}
   else if(s.want){const w=s.want,price=day.c[b],o=Sim.pick(day,b,usd);s.want=null                                     // filled one bar after the check
    if(!o){s.day.why.push('cost');return{a:'avoid',k:w.k,why:'cost',b}}
    s.day.bought=true;s.pos={price,...o,usd,n:s.n,kind:w.kind,date:day.date,k:w.k,days:0,dip:0,top:0,peak:price,rest:price*(1-Sim.TRAIL),move:price/day.open-1};s.mark=Sim.worth(s,day,b);return{a:'buy',k:w.k,price,b,forced:w.kind==='Daily trade'}}
-  else if(check&&!day.short&&!s.day.bought&&!s.day.why.includes('cost')&&b>=Sim.FIRST&&b<=Sim.LAST){const k=Sim.score(day,b)
+  else if(check&&!day.short&&!s.day.bought&&!s.day.won&&!s.day.why.includes('cost')&&b>=Sim.FIRST&&b<=Sim.LAST){const k=Sim.score(day,b)
    const why=k<Sim.BUY?Sim.avoid(day,b):'none'
    if(!why)s.want={k,kind:Sim.kind(b)};else if(b>=Sim.FORCE&&!s.day.held)s.want={k,kind:'Daily trade'};else if(why!=='none'){if(!s.day.why.includes(why)){s.day.why.push(why);return{a:'avoid',k,why,b}}}}
   if(b<n-1)return null
