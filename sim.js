@@ -7,10 +7,10 @@
 // Old option prices aren't stored. They're estimated with the Black-Scholes formula from the VXN index,
 // matched to real QQQ option prices of 24 December 2026 (LEVEL and SLOPE, and PLEVEL and PSLOPE for puts), and each trade is
 // scaled to QQQ at $678, so $200 buys what it would buy now.
-// Training uses a same-day version, fresh(true): it buys on a good setup from 10:30am, or anyway at 11:00am, and always sells that day.
+// Training follows the paper bot's style. The same-day version is fresh(true): it buys on a good setup from 10:30am, or anyway at 11:00am, and always sells that day.
 // If the index is down 1% or more from the day before's close (extra.pc), it buys a put instead, a bet on a fall. A put sells at the mirror image: a recent low, or 600 points above its low.
 // It sells a call at the nearer of the day before's high and the day's high at the buy (only if above the buy), at the same stop, or at 3:50pm.
-const Sim={BUY:.2,TRAIL:600/26300,SLOW:200/26300,LEVEL:.86,SLOPE:.45,PLEVEL:.79,PSLOPE:1,VBETA:.9,DROP:.01,RATE:.02,QQQ:678,LIFE:20,OUT:5,RULE:'calm',FIRST:11,LAST:75,FORCE:59,EARLY:17,SAME:'bothways',
+const Sim={BUY:.2,TRAIL:600/26300,SLOW:200/26300,LEVEL:.86,SLOPE:.45,PLEVEL:.79,PSLOPE:1,VBETA:.9,DROP:.01,RATE:.02,QQQ:678,LIFE:20,OUT:5,RULE:'multi2',FIRST:11,LAST:75,FORCE:59,EARLY:17,SAME:'bothways',
  // {o, b:"close change,high above close,low below close ..."} in tenths of a point
  decode(date,x){let c=x.o;const h=[],l=[],cl=[];for(const t of x.b.split(' ')){const[a,b,e]=t.split(',').map(Number);c+=a;cl.push(c/10);h.push((c+b)/10);l.push((c-e)/10)}return{date,open:x.o/10,h,l,c:cl,short:!!x.short}},
  score(day,upto){let hi=-Infinity,lo=Infinity;for(let i=0;i<=upto;i++){hi=Math.max(hi,day.h[i]);lo=Math.min(lo,day.l[i])}return hi>lo?(day.c[upto]-lo)/(hi-lo):.5},
